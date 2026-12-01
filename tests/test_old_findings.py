@@ -1,5 +1,6 @@
 """Findings on lines unchanged since git HEAD rank last and carry an (old) tag."""
 
+import asyncio
 import subprocess
 from types import SimpleNamespace
 
@@ -79,7 +80,7 @@ def test_publish_tags_findings_from_git(tmp_path, monkeypatch):
     ls = SimpleNamespace(workspace=SimpleNamespace(get_text_document=lambda u: doc), index=lsp.WorkspaceIndex(),
                          scanned=set(), robotcode={}, settings_for=lambda uri: Settings(),
                          text_document_publish_diagnostics=sent.append)
-    lsp.RflintServer.publish(ls, path.as_uri())
+    asyncio.run(lsp.RflintServer.publish(ls, path.as_uri()))
     assert seen == [{3}]
 
 

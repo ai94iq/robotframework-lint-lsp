@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 from hypothesis import given, settings, strategies as st
@@ -18,7 +19,7 @@ def _publish_one(source):
                          settings=Settings(), index=lsp.WorkspaceIndex(), scanned=set(), robotcode={},
                          settings_for=lambda uri: Settings(), window_log_message=lambda p: None,
                          text_document_publish_diagnostics=sent.append)
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     return sent[0].diagnostics
 
 

@@ -1,5 +1,6 @@
 """LSP server: raw stdio JSON-RPC roundtrip plus token controls."""
 
+import asyncio
 import json
 import subprocess
 import sys
@@ -92,6 +93,12 @@ def test_settings_from_options_defaults_and_overrides():
     assert Settings.from_options({"maxDiagnostics": -1, "minSeverity": "bogus"}) == Settings()
 
 
+def _recorder(calls: list[str]):
+    async def publish(uri: str) -> None:
+        calls.append(uri)
+    return publish
+
+
 def test_two_quick_changes_publish_once(monkeypatch):
     import asyncio
     from types import SimpleNamespace
@@ -100,7 +107,7 @@ def test_two_quick_changes_publish_once(monkeypatch):
 
     monkeypatch.setattr(lsp, "DEBOUNCE_SECONDS", 0.05)
     calls: list[str] = []
-    ls = SimpleNamespace(pending={}, publish=calls.append)
+    ls = SimpleNamespace(pending={}, publish=_recorder(calls))
     params = SimpleNamespace(text_document=SimpleNamespace(uri="file:///x.robot"))
 
     async def scenario() -> None:
@@ -229,7 +236,7 @@ def test_close_cancels_pending_publish(monkeypatch):
 
     monkeypatch.setattr(lsp, "DEBOUNCE_SECONDS", 0.05)
     calls: list[str] = []
-    ls = SimpleNamespace(pending={}, robotcode={}, publish=calls.append,
+    ls = SimpleNamespace(pending={}, robotcode={}, publish=_recorder(calls),
                          text_document_publish_diagnostics=lambda p: None)
     params = SimpleNamespace(text_document=SimpleNamespace(uri="file:///x.robot"))
 
@@ -262,7 +269,7 @@ def test_huge_buffer_is_reported_not_clean(monkeypatch):
     ls = SimpleNamespace(workspace=SimpleNamespace(get_text_document=lambda u: doc), settings=Settings(),
                          index=SimpleNamespace(update=lambda *a: None), window_log_message=lambda p: None,
                          text_document_publish_diagnostics=sent.append)
-    lsp.RflintServer.publish(ls, "file:///x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "file:///x.robot"))
     (diag,) = sent[0].diagnostics
     assert diag.code == "lint-error" and "not linted" in diag.message
 
@@ -298,7 +305,7 @@ def test_open_file_follows_project_select(tmp_path):
                          settings=Settings(), index=lsp.WorkspaceIndex(), scanned=set(), robotcode={},
                          window_log_message=lambda p: None, text_document_publish_diagnostics=sent.append)
     ls.settings_for = lambda uri: lsp.RflintServer.settings_for(ls, uri)
-    lsp.RflintServer.publish(ls, (tmp_path / "s.robot").as_uri())
+    asyncio.run(lsp.RflintServer.publish(ls, (tmp_path / "s.robot").as_uri()))
     assert sent[0].diagnostics == []
 
 
@@ -315,7 +322,7 @@ def _publish_one(source: str):
                          settings=Settings(), index=lsp.WorkspaceIndex(), scanned=set(), robotcode={},
                          settings_for=lambda uri: Settings(), window_log_message=lambda p: None,
                          text_document_publish_diagnostics=sent.append)
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     return sent[0].diagnostics
 
 
@@ -347,8 +354,8 @@ def test_cached_robotcode_ranges_convert_once(monkeypatch):
     ls = SimpleNamespace(workspace=SimpleNamespace(get_text_document=lambda u: doc, position_codec=PositionCodec()),
                          index=lsp.WorkspaceIndex(), scanned=set(), robotcode={"untitled:x.robot": [cached]},
                          settings_for=lambda uri: Settings(), text_document_publish_diagnostics=sent.append)
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     assert [p.diagnostics[0].range.start.character for p in sent] == [17, 17]
 
 

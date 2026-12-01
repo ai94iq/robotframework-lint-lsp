@@ -8,13 +8,17 @@ information, code descriptions or data payloads.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import copy
+import shutil
 import tempfile
+import threading
 from urllib.parse import unquote
 
 from . import __version__
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 from lsprotocol import types
 from pygls import uris
@@ -81,29 +85,61 @@ def _severity_name(robocop_severity: object) -> str:
     return {"I": "info", "W": "warning", "E": "error"}.get(letter, "warning")
 
 
-def _run_robocop(text: str, suffix: str, settings: Settings) -> list:
+@dataclass
+class _Linter:
+    """A robocop linter bound to one temp buffer file; loading its rules is the costly part."""
+
+    path: Path
+    manager: Any
+    linter: Any
+
+
+_LINTERS: dict[tuple[str, tuple[str, ...], tuple[str, ...]], _Linter] = {}
+_BUFFER_DIR: list[Path] = []
+
+
+def _buffer_dir() -> Path:
+    if not _BUFFER_DIR:
+        _BUFFER_DIR.append(Path(tempfile.mkdtemp(prefix="rflint-")))
+        atexit.register(shutil.rmtree, _BUFFER_DIR[0], ignore_errors=True)
+    return _BUFFER_DIR[0]
+
+
+def _build_linter(path: Path, settings: Settings) -> _Linter:
+    """Robocop's file cache stays off: it keys on mtime and size, which a quick same-size edit would fool."""
     from robocop.config.manager import ConfigManager
-    from robocop.config.schema import RawConfig, RawLinterConfig
+    from robocop.config.schema import RawCacheConfig, RawConfig, RawLinterConfig
     from robocop.linter.rules import RuleSeverity
     from robocop.linter.runner import RobocopLinter
+
+    linter_config = RawLinterConfig(
+        select=settings.select or None,
+        ignore=settings.ignore or None,
+        threshold=RuleSeverity("I"),  # floor applied after promotion in lint_text
+        custom_rules=[str(RULES_DIR)],
+        return_result=True,
+    )
+    config = RawConfig(sources=[str(path)], linter=linter_config, silent=True,
+                       cache=RawCacheConfig(enabled=False))
+    # A robocop or pyproject file above the temp dir must not pick rules or rule files.
+    manager = ConfigManager(sources=[str(path)], root=path.parent, ignore_file_config=True,
+                            overwrite_config=config)
+    return _Linter(path, manager, RobocopLinter(manager))
+
+
+def _linter_for(suffix: str, settings: Settings) -> _Linter:
+    key = (suffix, tuple(settings.select), tuple(settings.ignore))
+    if key not in _LINTERS:
+        _LINTERS[key] = _build_linter(_buffer_dir() / f"buffer{len(_LINTERS)}{suffix}", settings)
+    return _LINTERS[key]
+
+
+def _run_robocop(text: str, suffix: str, settings: Settings) -> list:
     from robocop.source_file import SourceFile
 
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / f"buffer{suffix}"
-        path.write_text(text, encoding="utf-8")
-        linter_config = RawLinterConfig(
-            select=settings.select or None,
-            ignore=settings.ignore or None,
-            threshold=RuleSeverity("I"),  # floor applied after promotion in lint_text
-            custom_rules=[str(RULES_DIR)],
-            return_result=True,
-        )
-        config = RawConfig(sources=[str(path)], linter=linter_config, silent=True)
-        # A robocop or pyproject file above the temp dir must not pick rules or rule files.
-        manager = ConfigManager(sources=[str(path)], root=Path(tmp), ignore_file_config=True,
-                                overwrite_config=config)
-        linter = RobocopLinter(manager)
-        return list(linter.run_check(SourceFile(path=path, config=manager.default_config)))
+    found = _linter_for(suffix, settings)
+    found.path.write_text(text, encoding="utf-8")
+    return list(found.linter.run_check(SourceFile(path=found.path, config=found.manager.default_config)))
 
 
 def lint_text(text: str, settings: Settings, suffix: str = ".robot",
@@ -219,6 +255,15 @@ def _changed_since_head(uri: str, text: str) -> set[int] | None:
     return changed_lines(Path(uris.to_fs_path(uri)), text) if uri.startswith("file:") else None
 
 
+_LINT_LOCK = threading.Lock()
+
+
+def _lint_serially(source: str, settings: Settings, suffix: str, uri: str) -> list[types.Diagnostic]:
+    """The cached robocop linters keep per-run state, so two threads must not share one."""
+    with _LINT_LOCK:
+        return lint_text(source, settings, suffix, changed=_changed_since_head(uri, source))
+
+
 class RflintServer(LanguageServer):
     def __init__(self) -> None:
         super().__init__("robotframework-lint-lsp", __version__)
@@ -234,27 +279,31 @@ class RflintServer(LanguageServer):
             return self.settings
         return file_settings(self.settings, rule_filter(Path(uris.to_fs_path(uri))))
 
-    def publish(self, uri: str) -> None:
+    async def publish(self, uri: str) -> None:
+        """Robocop and git run in a worker thread, one lint at a time; a result for an edited buffer is dropped."""
         doc = self.workspace.get_text_document(uri)
+        source, version = doc.source, doc.version
         suffix = ".resource" if uri.endswith(".resource") else ".robot"
-        if len(doc.source) > MAX_LINT_BYTES:  # a generated blob would hold the event loop
+        if len(source) > MAX_LINT_BYTES:  # a generated blob would hold the event loop
             reason = f"file over {MAX_LINT_BYTES // 1_000_000} MB not linted"
             self.text_document_publish_diagnostics(
-                types.PublishDiagnosticsParams(uri=uri, version=doc.version, diagnostics=[_lint_error(reason)]))
+                types.PublishDiagnosticsParams(uri=uri, version=version, diagnostics=[_lint_error(reason)]))
             return
         try:
             scan_project_of(self.index, self.scanned, uri)
-            self.index.update(uri, doc.source)
+            self.index.update(uri, source)
             cached = [copy.copy(diag) for diag in self.robotcode.get(uri, [])]
-            diagnostics = cached + lint_text(doc.source, self.settings_for(uri), suffix,
-                                             changed=_changed_since_head(uri, doc.source))
+            settings = self.settings_for(uri)
+            diagnostics = cached + await asyncio.to_thread(_lint_serially, source, settings, suffix, uri)
+            if doc.version != version:
+                return
             for diag in diagnostics:  # robocop columns are code points
                 diag.range = self.workspace.position_codec.range_to_client_units(doc.lines, diag.range)
         except Exception as exc:  # parse errors must not kill the server
             self.window_log_message(types.LogMessageParams(types.MessageType.Warning, f"rflint: {exc}"[:200]))
             diagnostics = [_lint_error(f"linting failed: {exc}")]
         self.text_document_publish_diagnostics(
-            types.PublishDiagnosticsParams(uri=uri, version=doc.version, diagnostics=diagnostics)
+            types.PublishDiagnosticsParams(uri=uri, version=version, diagnostics=diagnostics)
         )
 
 
@@ -272,7 +321,16 @@ def on_initialize(ls: RflintServer, params: types.InitializeParams) -> None:
 
 @server.feature(types.TEXT_DOCUMENT_DID_OPEN)
 def on_open(ls: RflintServer, params: types.DidOpenTextDocumentParams) -> None:
-    ls.publish(params.text_document.uri)
+    uri = params.text_document.uri
+    previous = ls.pending.pop(uri, None)
+    if previous:
+        previous.cancel()
+    ls.pending[uri] = asyncio.ensure_future(_publish_then_forget(ls, uri))
+
+
+async def _publish_then_forget(ls: RflintServer, uri: str) -> None:
+    await ls.publish(uri)
+    ls.pending.pop(uri, None)
 
 
 @server.feature(types.TEXT_DOCUMENT_DID_SAVE)
@@ -285,7 +343,7 @@ async def on_save(ls: RflintServer, params: types.DidSaveTextDocumentParams) -> 
         if unquote(uri) not in ls.workspace.text_documents:
             return
         ls.robotcode[uri] = found
-    ls.publish(uri)
+    await ls.publish(uri)
 
 
 @server.feature(types.TEXT_DOCUMENT_DID_CHANGE)
@@ -297,8 +355,8 @@ async def on_change(ls: RflintServer, params: types.DidChangeTextDocumentParams)
 
     async def later() -> None:
         await asyncio.sleep(DEBOUNCE_SECONDS)
+        await ls.publish(uri)
         ls.pending.pop(uri, None)
-        ls.publish(uri)
 
     ls.pending[uri] = asyncio.ensure_future(later())
 

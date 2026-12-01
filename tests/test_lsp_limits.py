@@ -33,6 +33,16 @@ def _lint(monkeypatch, findings, settings=None):
     return lint_text("", settings or Settings())
 
 
+async def _noop_publish(uri):
+    return None
+
+
+def _recorder(calls):
+    async def publish(uri):
+        calls.append(uri)
+    return publish
+
+
 def _range(diag):
     return (diag.range.start.line, diag.range.start.character, diag.range.end.line, diag.range.end.character)
 
@@ -141,13 +151,13 @@ def test_size_limit_is_inclusive(monkeypatch):
     linted = []
     monkeypatch.setattr(lsp, "lint_text", lambda text, settings, suffix, changed: linted.append(len(text)) or [])
     ls, sent = _server("x" * 1_000_000)
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     assert linted == [1_000_000] and sent[0].diagnostics == []
 
 
 def test_oversized_file_reports_lint_error():
     ls, sent = _server("x" * 1_000_001)
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     (diag,) = sent[0].diagnostics
     assert diag.message == "lint-error file over 1 MB not linted, findings unknown"
     assert _range(diag) == (0, 0, 0, 0)
@@ -158,7 +168,7 @@ def test_suffix_follows_uri(monkeypatch, uri, suffix):
     seen = []
     monkeypatch.setattr(lsp, "lint_text", lambda text, settings, sfx, changed: seen.append(sfx) or [])
     ls, _ = _server("x")
-    lsp.RflintServer.publish(ls, uri)
+    asyncio.run(lsp.RflintServer.publish(ls, uri))
     assert seen == [suffix]
 
 
@@ -169,7 +179,7 @@ def test_crash_log_cut_to_200(monkeypatch):
     monkeypatch.setattr(lsp, "lint_text", crash)
     logs = []
     ls, _ = _server("x", logs)
-    lsp.RflintServer.publish(ls, "untitled:x.robot")
+    asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     assert logs[0].message == ("rflint: " + "e" * 1000)[:200]
 
 
@@ -180,7 +190,7 @@ def test_debounce_waits_before_publish(monkeypatch):
         waits.append(seconds)
 
     monkeypatch.setattr(lsp.asyncio, "sleep", sleep)
-    ls = SimpleNamespace(pending={}, publish=lambda uri: None)
+    ls = SimpleNamespace(pending={}, publish=_noop_publish)
     params = SimpleNamespace(text_document=SimpleNamespace(uri="file:///x.robot"))
 
     async def scenario():
@@ -203,7 +213,7 @@ def test_robotcode_needs_command_and_root(monkeypatch, command, root):
     calls, published = [], []
     monkeypatch.setattr(lsp, "robotcode_analyze", lambda *args: calls.append(args) or [])
     ls = SimpleNamespace(settings=SimpleNamespace(robotcode=command), root=root, robotcode={},
-                         workspace=SimpleNamespace(text_documents={}), publish=published.append)
+                         workspace=SimpleNamespace(text_documents={}), publish=_recorder(published))
     params = types.DidSaveTextDocumentParams(text_document=types.TextDocumentIdentifier(uri="file:///D:/x.robot"))
     asyncio.run(lsp.on_save(ls, params))
     assert calls == [] and published == ["file:///D:/x.robot"]
