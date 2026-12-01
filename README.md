@@ -67,10 +67,10 @@ Each step has the result to expect.
 1. Install the server commands:
 
    ```bash
-   uv tool install robotframework-lint-lsp==1.3.3
+   uv tool install robotframework-lint-lsp==1.3.4
    ```
 
-   Or: `pipx install robotframework-lint-lsp==1.3.3`.
+   Or: `pipx install robotframework-lint-lsp==1.3.4`.
 
    Expected: exit code 0, and the output names `robotframework-lint-lsp` and
    `robotframework-lint-autofix`. The tool has its own environment, separate
@@ -197,7 +197,7 @@ as a header or setting, that is, in a French or Finnish file.
 To lint from the command line, with the RFL rules:
 
 ```bash
-uv tool run --from robotframework-lint-lsp==1.3.3 robocop check --custom-rules robotframework_lint path/to/tests
+uv tool run --from robotframework-lint-lsp==1.3.4 robocop check --custom-rules robotframework_lint path/to/tests
 ```
 
 `robocop list rules` has no `--custom-rules` flag. To list the RFL rules,
