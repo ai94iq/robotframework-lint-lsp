@@ -10,7 +10,7 @@
       ".resource": "robotframework"
     },
     "initializationOptions": {
-      "maxDiagnostics": 20,
+      "maxDiagnostics": 9,
       "minSeverity": "warning",
       "select": [],
       "ignore": []

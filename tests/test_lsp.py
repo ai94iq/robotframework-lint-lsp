@@ -60,12 +60,13 @@ def test_our_rule_reported_with_line():
     assert all(d.code == "RFL006" and len(d.message) <= 120 for d in found)
 
 
-def test_cap_default_twenty_plus_overflow_marker():
+def test_default_cap_fits_ten_shown():
+    """Claude Code shows the first 10 diagnostics of a file, so 9 findings leave room for the overflow line."""
     found = lint_text(NOISY, Settings(min_severity="info", group=False))
     total = len(lint_text(NOISY, Settings(max_diagnostics=1000, min_severity="info", group=False)))
-    assert len(found) == 21
+    assert len(found) == 10
     assert found[-1].code == "overflow"
-    assert found[-1].message == f"overflow {total - 20} more findings not shown (maxDiagnostics 20)"
+    assert found[-1].message == f"overflow {total - 9} more findings not shown (maxDiagnostics 9)"
 
 
 def test_no_marker_under_cap():

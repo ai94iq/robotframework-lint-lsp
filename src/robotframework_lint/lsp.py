@@ -34,6 +34,8 @@ from .robotcode_tier import analyze as robotcode_analyze
 
 RULES_DIR = Path(__file__).parent / "rules"
 MAX_MESSAGE = 120
+# Claude Code shows the first 10 diagnostics of a file: 9 findings and the overflow line.
+DEFAULT_MAX_DIAGNOSTICS = 9
 MAX_LINT_BYTES = 1_000_000
 DEBOUNCE_SECONDS = 0.4
 SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
@@ -49,7 +51,7 @@ STYLE_GROUPS = {"LEN", "SPC", "NAME", "DOC", "COM", "ORD", "TAG"}
 
 @dataclass
 class Settings:
-    max_diagnostics: int = 20
+    max_diagnostics: int = DEFAULT_MAX_DIAGNOSTICS
     min_severity: str = "warning"
     select: list[str] = field(default_factory=list)
     ignore: list[str] = field(default_factory=list)
@@ -62,8 +64,8 @@ class Settings:
         severity = str(opts.get("minSeverity", "warning")).lower()
         if severity not in SEVERITY_ORDER:
             severity = "warning"
-        cap = opts.get("maxDiagnostics", 20)
-        cap = cap if isinstance(cap, int) and cap > 0 else 20
+        cap = opts.get("maxDiagnostics", DEFAULT_MAX_DIAGNOSTICS)
+        cap = cap if isinstance(cap, int) and cap > 0 else DEFAULT_MAX_DIAGNOSTICS
         group = opts.get("groupFindings", False) is True
         return cls(cap, severity, _str_list(opts.get("select")), _str_list(opts.get("ignore")), group,
                    _str_list(opts.get("robotcodeCommand")))

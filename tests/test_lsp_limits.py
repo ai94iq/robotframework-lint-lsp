@@ -81,8 +81,8 @@ def test_error_with_fix_command_stays_error(monkeypatch):
 
 
 def test_cap_exactly_full_has_no_overflow(monkeypatch):
-    found = [_finding(line=n) for n in range(1, 21)]
-    assert [d.code for d in _lint(monkeypatch, found)] == ["ABC01"] * 20
+    found = [_finding(line=n) for n in range(1, 10)]
+    assert [d.code for d in _lint(monkeypatch, found)] == ["ABC01"] * 9
 
 
 def test_cap_keeps_behavior_over_style(monkeypatch):
@@ -115,7 +115,7 @@ def test_group_lists_six_lines_then_dots(monkeypatch):
     assert diag.message == "ABC01 x7 (lines 1,2,3,4,5,6,...) m"
 
 
-@pytest.mark.parametrize(("cap", "expected"), [(0, 20), (-1, 20), (1, 1), (True, 1), ("5", 20)])
+@pytest.mark.parametrize(("cap", "expected"), [(0, 9), (-1, 9), (1, 1), (True, 1), ("5", 9), (20, 20)])
 def test_max_diagnostics_option(cap, expected):
     assert Settings.from_options({"maxDiagnostics": cap}).max_diagnostics == expected
 
