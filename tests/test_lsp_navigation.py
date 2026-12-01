@@ -97,7 +97,7 @@ def test_scan_skips_ignored_dirs_and_huge_files(tmp_path, monkeypatch):
     real = lsp_navigation.os.scandir
     monkeypatch.setattr(lsp_navigation.os, "scandir", lambda p: visited.append(Path(p).name) or real(p))
     index = WorkspaceIndex()
-    lsp_navigation.scan_workspace(index, set(), tmp_path.as_uri())
+    lsp_navigation._scan(index, tmp_path)
     assert "node_modules" not in visited
     assert index.find("Shown") and not index.find("Big") and not index.find("Hidden")
 
@@ -118,5 +118,31 @@ def test_scan_skips_file_deleted_midway(tmp_path, monkeypatch):
     real = lsp_navigation.os.scandir
     monkeypatch.setattr(lsp_navigation.os, "scandir", lambda p: [vanished, *real(p)])
     index = WorkspaceIndex()
-    lsp_navigation.scan_workspace(index, set(), tmp_path.as_uri())
+    lsp_navigation._scan(index, tmp_path)
     assert index.find("Shown")
+
+
+def test_root_outside_project_waits(tmp_path):
+    from robotframework_lint import lsp_navigation
+
+    assert lsp_navigation.workspace_root(None) is None, "no root means no scan"
+    assert lsp_navigation.workspace_root(tmp_path.as_uri()) is None, "a folder of checkouts is not scanned"
+    (tmp_path / "robot.toml").write_text("")
+    assert lsp_navigation.workspace_root(tmp_path.as_uri()) == tmp_path, "a project root is scanned"
+
+
+def test_suite_symbols_with_ranges(tmp_path):
+    from types import SimpleNamespace
+
+    from lsprotocol import types
+    from pygls.workspace import Workspace
+
+    from robotframework_lint import lsp_navigation
+
+    path = tmp_path / "s.robot"
+    path.write_text("*** Test Cases ***\nFirst Test\n    No Operation\n    Log    x\n")
+    params = types.DocumentSymbolParams(text_document=types.TextDocumentIdentifier(uri=path.as_uri()))
+    (symbol,) = lsp_navigation.on_symbols(SimpleNamespace(workspace=Workspace(None)), params)
+    assert (symbol.name, symbol.kind) == ("First Test", types.SymbolKind.Method), "a suite lists its tests"
+    assert symbol.range == types.Range(types.Position(1, 0), types.Position(3, 0)), "range spans the test"
+    assert symbol.selection_range == types.Range(types.Position(1, 0), types.Position(1, 0)), "selection at its start"

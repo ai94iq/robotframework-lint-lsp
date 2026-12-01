@@ -55,6 +55,11 @@ class WorkspaceIndex:
     def update(self, uri: str, text: str) -> None:
         self.files[uri] = index_file(uri, text)
 
+    def merge(self, other: WorkspaceIndex) -> None:
+        """Adds the files this index lacks; an entry already here is newer, such as an open buffer."""
+        for uri, found in other.files.items():
+            self.files.setdefault(uri, found)
+
     def revert(self, uri: str) -> None:
         """Back to the saved file once its buffer closes; a buffer with no readable file leaves the index."""
         text = _read(uri) if uri.startswith("file:") else None

@@ -78,7 +78,7 @@ def test_publish_tags_findings_from_git(tmp_path, monkeypatch):
     sent = []
     doc = SimpleNamespace(source=COMMITTED + "d\n", version=1, lines=[])
     ls = SimpleNamespace(workspace=SimpleNamespace(get_text_document=lambda u: doc), index=lsp.WorkspaceIndex(),
-                         scanned=set(), robotcode={}, settings_for=lambda uri: Settings(),
+                         scanned=set(), scans=set(), robotcode={}, settings_for=lambda uri: Settings(),
                          text_document_publish_diagnostics=sent.append)
     asyncio.run(lsp.RflintServer.publish(ls, path.as_uri()))
     assert seen == [{3}]

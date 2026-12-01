@@ -328,7 +328,7 @@ def test_open_file_follows_project_select(tmp_path):
     sent = []
     doc = SimpleNamespace(source=NOISY, version=1, lines=NOISY.splitlines(True))
     ls = SimpleNamespace(workspace=SimpleNamespace(get_text_document=lambda u: doc, position_codec=PositionCodec()),
-                         settings=Settings(), index=lsp.WorkspaceIndex(), scanned=set(), robotcode={},
+                         settings=Settings(), index=lsp.WorkspaceIndex(), scanned=set(), scans=set(), robotcode={},
                          window_log_message=lambda p: None, text_document_publish_diagnostics=sent.append)
     ls.settings_for = lambda uri: lsp.RflintServer.settings_for(ls, uri)
     asyncio.run(lsp.RflintServer.publish(ls, (tmp_path / "s.robot").as_uri()))

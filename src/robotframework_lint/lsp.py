@@ -27,7 +27,7 @@ from pygls.lsp.server import LanguageServer
 from .changed_lines import changed_lines
 from .hints import FIX_COMMANDS, FIX_HINTS, short_message
 from .lsp_navigation import register as register_navigation
-from .lsp_navigation import scan_project_of, scan_workspace
+from .lsp_navigation import scan_project_of, start_scan, workspace_root
 from .navigation import WorkspaceIndex
 from .project_config import OUR_RULES, rule_filter
 from .robotcode_tier import analyze as robotcode_analyze
@@ -272,6 +272,7 @@ class RflintServer(LanguageServer):
         self.index = WorkspaceIndex()
         self.root: Path | None = None
         self.scanned: set[Path] = set()
+        self.scans: set[asyncio.Task] = set()
         self.robotcode: dict[str, list[types.Diagnostic]] = {}  # last on-save result per uri
 
     def settings_for(self, uri: str) -> Settings:
@@ -298,7 +299,7 @@ async def _diagnose(ls: RflintServer, doc, uri: str) -> list[types.Diagnostic] |
     source, version = doc.source, doc.version
     if len(source) > MAX_LINT_BYTES:  # a generated blob would hold the event loop
         return [_lint_error(f"file over {MAX_LINT_BYTES // 1_000_000} MB not linted")]
-    scan_project_of(ls.index, ls.scanned, uri)
+    scan_project_of(ls, uri)
     ls.index.update(uri, source)
     cached = [copy.copy(diag) for diag in ls.robotcode.get(uri, [])]
     suffix = ".resource" if uri.endswith(".resource") else ".robot"
@@ -318,7 +319,9 @@ register_navigation(server)
 @server.feature(types.INITIALIZE)
 def on_initialize(ls: RflintServer, params: types.InitializeParams) -> None:
     ls.settings = Settings.from_options(params.initialization_options)
-    scan_workspace(ls.index, ls.scanned, params.root_uri)
+    root = workspace_root(params.root_uri)
+    if root is not None:
+        start_scan(ls, root)
     if params.root_uri:
         ls.root = Path(uris.to_fs_path(params.root_uri))
 

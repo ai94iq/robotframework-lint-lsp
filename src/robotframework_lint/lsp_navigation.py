@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -49,25 +50,46 @@ def _small(entry: os.DirEntry) -> bool:
         return False
 
 
-def scan_project_of(index: WorkspaceIndex, scanned: set[Path], uri: str) -> None:
+def scan_project_of(ls, uri: str) -> None:
     """Index the open file's project once, so a parent folder of many checkouts never fills the cap."""
     if not uri.startswith("file:"):
         return
     path = Path(url2pathname(urlparse(uri).path))
     root = project_root(path.parent) or path.parent
-    if root not in scanned:
-        scanned.add(root)
-        _scan(index, root)
+    if root not in ls.scanned:
+        start_scan(ls, root)
 
 
-def scan_workspace(index: WorkspaceIndex, scanned: set[Path], root_uri: str | None) -> None:
-    """Index the client's root only inside a project; a parent of many checkouts waits for opened files."""
+def workspace_root(root_uri: str | None) -> Path | None:
+    """The client's root only inside a project; a parent of many checkouts waits for opened files."""
     if not root_uri or not root_uri.startswith("file:"):
-        return
+        return None
     root = Path(url2pathname(urlparse(root_uri).path))
-    if project_root(root) is not None:
-        scanned.add(root)
-        _scan(index, root)
+    return root if project_root(root) is not None else None
+
+
+def start_scan(ls, root: Path) -> None:
+    """Marks the root scanned at once and indexes it in a worker thread."""
+    ls.scanned.add(root)
+    task = asyncio.ensure_future(_scan_off_loop(ls, root))
+    ls.scans.add(task)
+    task.add_done_callback(ls.scans.discard)
+
+
+async def _scan_off_loop(ls, root: Path) -> None:
+    """The worker fills a private index, so the loop never reads one being written."""
+    fresh = WorkspaceIndex()
+    try:
+        await asyncio.to_thread(_scan, fresh, root)
+    except Exception as exc:  # a failed scan leaves navigation to opened files
+        ls.window_log_message(types.LogMessageParams(types.MessageType.Warning, f"rflint scan: {exc}"[:200]))
+    ls.index.merge(fresh)
+
+
+async def _scanned(ls) -> None:
+    """Answers wait for running scans, so a keyword never looks unused halfway through one."""
+    if ls.scans:
+        await asyncio.wait(set(ls.scans))
 
 
 def _scan(index: WorkspaceIndex, root: Path) -> None:
@@ -97,34 +119,44 @@ def _at(ls, params) -> tuple[str, int, int]:
     return uri, position.line, position.character
 
 
+def on_symbols(ls, params: types.DocumentSymbolParams):
+    doc = ls.workspace.get_text_document(params.text_document.uri)
+    suffix = ".resource" if doc.uri.endswith(".resource") else ".robot"
+    return [types.DocumentSymbol(name=s.name, kind=SYMBOL_KIND[s.kind],
+                                 range=types.Range(types.Position(s.line, 0), types.Position(s.end_line, 0)),
+                                 selection_range=_range(s.line, 0, 0))
+            for s in document_symbols(doc.source, suffix)]
+
+
+async def on_definition(ls, params: types.DefinitionParams):
+    await _scanned(ls)
+    found = ls.index.definition(*_at(ls, params))
+    return _location(ls, found) if found else None
+
+
+async def on_references(ls, params: types.ReferenceParams):
+    await _scanned(ls)
+    found = ls.index.references(*_at(ls, params))
+    return [_location(ls, loc) for loc in found]
+
+
+async def on_workspace_symbol(ls, params: types.WorkspaceSymbolParams):
+    await _scanned(ls)
+    return [types.WorkspaceSymbol(name=f.name, kind=types.SymbolKind.Function, location=_location(ls, f.location))
+            for f in ls.index.find(params.query)]
+
+
+async def on_hover(ls, params: types.HoverParams):
+    await _scanned(ls)
+    text = ls.index.hover(*_at(ls, params))
+    if text is None:
+        return None
+    return types.Hover(contents=types.MarkupContent(kind=types.MarkupKind.PlainText, value=text))
+
+
 def register(server) -> None:
-    @server.feature(types.TEXT_DOCUMENT_DOCUMENT_SYMBOL)
-    def on_symbols(ls, params: types.DocumentSymbolParams):
-        doc = ls.workspace.get_text_document(params.text_document.uri)
-        suffix = ".resource" if doc.uri.endswith(".resource") else ".robot"
-        return [types.DocumentSymbol(name=s.name, kind=SYMBOL_KIND[s.kind],
-                                     range=types.Range(types.Position(s.line, 0), types.Position(s.end_line, 0)),
-                                     selection_range=_range(s.line, 0, 0))
-                for s in document_symbols(doc.source, suffix)]
-
-    @server.feature(types.TEXT_DOCUMENT_DEFINITION)
-    def on_definition(ls, params: types.DefinitionParams):
-        found = ls.index.definition(*_at(ls, params))
-        return _location(ls, found) if found else None
-
-    @server.feature(types.TEXT_DOCUMENT_REFERENCES)
-    def on_references(ls, params: types.ReferenceParams):
-        found = ls.index.references(*_at(ls, params))
-        return [_location(ls, loc) for loc in found]
-
-    @server.feature(types.WORKSPACE_SYMBOL)
-    def on_workspace_symbol(ls, params: types.WorkspaceSymbolParams):
-        return [types.WorkspaceSymbol(name=f.name, kind=types.SymbolKind.Function, location=_location(ls, f.location))
-                for f in ls.index.find(params.query)]
-
-    @server.feature(types.TEXT_DOCUMENT_HOVER)
-    def on_hover(ls, params: types.HoverParams):
-        text = ls.index.hover(*_at(ls, params))
-        if text is None:
-            return None
-        return types.Hover(contents=types.MarkupContent(kind=types.MarkupKind.PlainText, value=text))
+    server.feature(types.TEXT_DOCUMENT_DOCUMENT_SYMBOL)(on_symbols)
+    server.feature(types.TEXT_DOCUMENT_DEFINITION)(on_definition)
+    server.feature(types.TEXT_DOCUMENT_REFERENCES)(on_references)
+    server.feature(types.WORKSPACE_SYMBOL)(on_workspace_symbol)
+    server.feature(types.TEXT_DOCUMENT_HOVER)(on_hover)
