@@ -305,8 +305,9 @@ async def _diagnose(ls: RflintServer, doc, uri: str) -> list[types.Diagnostic] |
     diagnostics = cached + await asyncio.to_thread(_lint_serially, source, ls.settings_for(uri), suffix, uri)
     if doc.version != version:
         return None
+    lines = doc.lines
     for diag in diagnostics:  # robocop columns are code points
-        diag.range = ls.workspace.position_codec.range_to_client_units(doc.lines, diag.range)
+        diag.range = ls.workspace.position_codec.range_to_client_units(lines, diag.range)
     return diagnostics
 
 
@@ -370,6 +371,7 @@ def on_close(ls: RflintServer, params: types.DidCloseTextDocumentParams) -> None
     if pending:
         pending.cancel()  # a late publish would bring back diagnostics for a closed file
     ls.robotcode.pop(params.text_document.uri, None)
+    ls.index.revert(params.text_document.uri)
     ls.text_document_publish_diagnostics(types.PublishDiagnosticsParams(uri=params.text_document.uri, diagnostics=[]))
 
 

@@ -55,6 +55,14 @@ class WorkspaceIndex:
     def update(self, uri: str, text: str) -> None:
         self.files[uri] = index_file(uri, text)
 
+    def revert(self, uri: str) -> None:
+        """Back to the saved file once its buffer closes; a buffer with no readable file leaves the index."""
+        text = _read(uri) if uri.startswith("file:") else None
+        if text is None:
+            self.files.pop(uri, None)
+        else:
+            self.update(uri, text)
+
     def lines(self, uri: str) -> list[str]:
         """Source lines, so the LSP layer can convert columns to the client's encoding."""
         index = self.files.get(uri)

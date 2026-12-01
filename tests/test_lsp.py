@@ -236,7 +236,7 @@ def test_close_cancels_pending_publish(monkeypatch):
 
     monkeypatch.setattr(lsp, "DEBOUNCE_SECONDS", 0.05)
     calls: list[str] = []
-    ls = SimpleNamespace(pending={}, robotcode={}, publish=_recorder(calls),
+    ls = SimpleNamespace(pending={}, robotcode={}, index=lsp.WorkspaceIndex(), publish=_recorder(calls),
                          text_document_publish_diagnostics=lambda p: None)
     params = SimpleNamespace(text_document=SimpleNamespace(uri="file:///x.robot"))
 
@@ -247,6 +247,32 @@ def test_close_cancels_pending_publish(monkeypatch):
 
     asyncio.run(scenario())
     assert calls == []
+
+
+def _close(uri: str, buffer: str):
+    """Index an open buffer, close it, return the index."""
+    from types import SimpleNamespace
+
+    from robotframework_lint import lsp
+
+    ls = SimpleNamespace(pending={}, robotcode={}, index=lsp.WorkspaceIndex(),
+                         text_document_publish_diagnostics=lambda p: None)
+    ls.index.update(uri, buffer)
+    lsp.on_close(ls, SimpleNamespace(text_document=SimpleNamespace(uri=uri)))
+    return ls.index
+
+
+def test_close_drops_untitled_buffer():
+    index = _close("untitled:x.robot", "*** Keywords ***\nBuffer Keyword\n    No Operation\n")
+    assert index.find("Buffer Keyword") == []
+
+
+def test_close_reverts_to_saved_file(tmp_path):
+    path = tmp_path / "k.resource"
+    path.write_text("*** Keywords ***\nDisk Keyword\n    No Operation\n")
+    index = _close(path.as_uri(), "*** Keywords ***\nBuffer Keyword\n    No Operation\n")
+    assert index.find("Buffer Keyword") == [], "unsaved text must leave the index"
+    assert [f.name for f in index.find("Disk Keyword")] == ["Disk Keyword"], "saved text must come back"
 
 
 def test_parent_config_cannot_steer_lint(tmp_path, monkeypatch):
@@ -307,6 +333,26 @@ def test_open_file_follows_project_select(tmp_path):
     ls.settings_for = lambda uri: lsp.RflintServer.settings_for(ls, uri)
     asyncio.run(lsp.RflintServer.publish(ls, (tmp_path / "s.robot").as_uri()))
     assert sent[0].diagnostics == []
+
+
+class _CountingDoc:
+    """A document that counts how often its source is split into lines."""
+
+    def __init__(self, source: str) -> None:
+        self.source, self.version, self.splits = source, 1, 0
+
+    @property
+    def lines(self) -> list[str]:
+        self.splits += 1
+        return self.source.splitlines(keepends=True)
+
+
+def test_publish_splits_lines_once():
+    """Splitting per finding made a 890 KB buffer spend seconds on column conversion."""
+    doc = _CountingDoc(NOISY)
+    diagnostics = _publish_doc(doc)
+    assert len(diagnostics) > 2, "the sample needs several findings"
+    assert doc.splits == 1, "the source must be split once per publish"
 
 
 def _publish_one(source: str):
