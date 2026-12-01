@@ -14,7 +14,7 @@ the hook the `robotframework-lint-autofix` command; one install gives both.
 
 - Each finding is one line: `RULEID message`, at most 120 characters.
   Example: `DEPR05 Set Test Variable used instead of VAR; fix all: robocop format --select ReplaceWithVAR <file>`.
-- At most 20 findings per file. After that, one line says how many were
+- At most 9 findings per file. After that, one line says how many were
   cut. Findings on lines changed since git HEAD are kept first, then
   errors, then other warnings, then style (LEN, SPC, NAME, DOC, COM, ORD,
   TAG). Fix the shown ones, save again, and the rest appear.
@@ -81,7 +81,7 @@ Check in this order and stop at the first failure:
 
 1. PATH: run `which robotframework-lint-lsp` (Windows: `where
    robotframework-lint-lsp`). No path means the server is not installed or
-   not on PATH. Install it with `uv tool install robotframework-lint-lsp==1.3.2`
+   not on PATH. Install it with `uv tool install robotframework-lint-lsp==1.3.3`
    and fix PATH. Do not change PATH without the user's approval.
 2. Plugin: run `claude plugin list`. The row for `robotframework-lint-lsp`
    must show `Status: enabled`. If not, run

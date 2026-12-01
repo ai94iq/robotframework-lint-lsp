@@ -1,4 +1,4 @@
-# Using robotframework-lint with coding agents
+# Using robotframework-lint-lsp with coding agents
 
 This guide sets up the language server and the auto-fix hook for each agent,
 and says what the agent should do with the findings. Measured results are in
@@ -20,14 +20,9 @@ Code").
 
 ## Install
 
-```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install robotframework-lint-lsp==1.2.1   # Windows
-.venv/bin/python -m pip install robotframework-lint-lsp==1.2.1       # Linux, macOS
-```
-
-This installs two commands. Put the venv's `Scripts` or `bin` folder on
-`PATH` before you start the agent.
+Install the package as in the README, [Install](../README.md#install)
+steps 1 and 2. Use uv or pipx with the pinned version. Put the bin folder
+on `PATH` before you start the agent. This installs two commands.
 
 | Command | What it does |
 |---|---|
@@ -47,11 +42,8 @@ Try it for one session:
 claude --plugin-dir /path/to/robotframework-lint
 ```
 
-Keep it: add the repo to a plugin marketplace you control, then
-
-```bash
-claude plugin install robotframework-lint-lsp@<marketplace> --scope user
-```
+Keep it: install it from the repo's own marketplace, README
+[Install](../README.md#install) step 3.
 
 `.lsp.json` maps `.robot` and `.resource` to the server and passes the
 settings in `initializationOptions`:
@@ -61,7 +53,7 @@ settings in `initializationOptions`:
   "robotframework": {
     "command": "robotframework-lint-lsp",
     "extensionToLanguage": { ".robot": "robotframework", ".resource": "robotframework" },
-    "initializationOptions": { "maxDiagnostics": 20, "minSeverity": "warning", "select": [], "ignore": [] }
+    "initializationOptions": { "maxDiagnostics": 9, "minSeverity": "warning", "select": [], "ignore": [] }
   }
 }
 ```
@@ -94,7 +86,7 @@ Add an `lsp` block to `opencode.json` ([opencode LSP docs](https://opencode.ai/d
     "robotframework": {
       "command": ["robotframework-lint-lsp"],
       "extensions": [".robot", ".resource"],
-      "initialization": { "maxDiagnostics": 20, "minSeverity": "warning" }
+      "initialization": { "maxDiagnostics": 9, "minSeverity": "warning" }
     }
   }
 }
@@ -145,7 +137,10 @@ the same way; only the model endpoint changes.
 
 ## Auto-fix without Claude Code
 
-Run the same safe fixes the hook runs, after the agent edits a file:
+Run the same safe fixes the hook runs, after the agent edits a file.
+`robocop` and the `robotframework_lint` module must share one environment:
+the tool install from the README gives that through
+`uv tool run --from robotframework-lint-lsp==1.3.3 robocop ...`.
 
 ```bash
 robocop format --select ReplaceWithVAR path/to/file.robot
@@ -180,12 +175,42 @@ Each finding is one line, at most 120 characters:
 ```text
 DEPR05 Set Test Variable used instead of VAR; fix all: robocop format --select ReplaceWithVAR <file>
 LEN03 Keyword 'Open Login Page' has too many keywords inside (12/10)
-overflow 7 more findings not shown (maxDiagnostics 20)
+overflow 7 more findings not shown (maxDiagnostics 9)
 ```
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `maxDiagnostics` | 20 | findings per file, then one `overflow` line |
+| `maxDiagnostics` | 9 | findings per file, then one `overflow` line; Claude Code shows the first 10 diagnostics of a file |
 | `minSeverity` | `warning` | `info`, `warning` or `error`; Info rules with a `fix all:` command are raised to warning |
 | `select`, `ignore` | `[]` | robocop rule ids to keep or drop; an empty `select` keeps all rules |
 | `groupFindings` | `false` | one diagnostic per rule; off because it left more findings unfixed |
+| `robotcodeCommand` | unset | command list for `robotcode` in a project venv; adds on save up to 5 unresolved keyword, variable and import errors. It runs on the saved file and imports the project's libraries |
+
+## Configuration details
+
+**Project config.** The project's own `robocop.toml`, or
+`[tool.robocop.lint]` in `pyproject.toml`, also picks rules. The server and
+the hook read only its `select` and `ignore` lists. They use the config
+file nearest to the edited file, up to the project root. The project root
+is the folder with `.git`, `pyproject.toml` or `robot.toml`. Other keys,
+such as `custom_rules`, are never read. A project `select` replaces the
+`select` in `initializationOptions` and keeps the RFL rules on. A project
+`ignore` adds to the `ignore` in `initializationOptions`. Patterns such as `LEN*` work in
+both. A folder such as `probes/` can drop length rules with its own
+`robocop.toml` holding `ignore = ["LEN*"]`.
+
+**Order under the limit.** When a file has more findings than
+`maxDiagnostics`, the server keeps findings in this order: lines changed
+since git HEAD, then errors, then other warnings, then style rules (LEN,
+SPC, NAME, DOC, COM, ORD, TAG). The kept findings go out changed lines first,
+then in line order, and the `overflow` line comes last. A finding on a line
+unchanged since HEAD reads `RULEID (old) message`: it was there before the
+edit. Outside git, or for an untracked file, nothing is tagged and findings
+go out in line order.
+
+**Keyword index.** On start, the server indexes up to 2000 `.robot` and
+`.resource` files under the workspace root in the background. It skips
+`.git`, `.venv`, `venv`, `node_modules`, `__pycache__`, `results`, symbolic
+links and files over 1 MB. Definition, references, hover and workspace
+symbols wait for that scan to finish. A file past the limit is indexed when
+it is opened. Library keywords such as `Log` are not indexed.
