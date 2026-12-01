@@ -312,15 +312,20 @@ def test_open_file_follows_project_select(tmp_path):
 def _publish_one(source: str):
     from types import SimpleNamespace
 
+    return _publish_doc(SimpleNamespace(source=source, version=1, lines=source.splitlines(keepends=True)))
+
+
+def _publish_doc(doc, logged: list | None = None):
+    from types import SimpleNamespace
+
     from pygls.workspace import PositionCodec
 
     from robotframework_lint import lsp
 
     sent = []
-    doc = SimpleNamespace(source=source, version=1, lines=source.splitlines(keepends=True))
     ls = SimpleNamespace(workspace=SimpleNamespace(get_text_document=lambda u: doc, position_codec=PositionCodec()),
                          settings=Settings(), index=lsp.WorkspaceIndex(), scanned=set(), robotcode={},
-                         settings_for=lambda uri: Settings(), window_log_message=lambda p: None,
+                         settings_for=lambda uri: Settings(), window_log_message=(logged if logged is not None else []).append,
                          text_document_publish_diagnostics=sent.append)
     asyncio.run(lsp.RflintServer.publish(ls, "untitled:x.robot"))
     return sent[0].diagnostics
@@ -335,6 +340,45 @@ def test_lint_crash_is_reported_not_hidden(monkeypatch):
     monkeypatch.setattr(lsp, "lint_text", crash)
     (diag,) = _publish_one("x")
     assert diag.code == "lint-error" and "parser blew up" in diag.message
+
+
+def test_crash_log_cut_to_limit(monkeypatch):
+    from types import SimpleNamespace
+
+    from robotframework_lint import lsp
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("x" * 300)
+
+    monkeypatch.setattr(lsp, "lint_text", crash)
+    logged: list = []
+    _publish_doc(SimpleNamespace(source="x", version=1, lines=["x"]), logged)
+    assert len(logged[0].message) == 200
+
+
+def test_huge_buffer_names_the_limit(monkeypatch):
+    from robotframework_lint import lsp
+
+    monkeypatch.setattr(lsp, "MAX_LINT_BYTES", 3_000_000)
+    (diag,) = _publish_one("x" * 3_000_001)
+    assert diag.message == "lint-error file over 3 MB not linted, findings unknown"
+
+
+def test_suite_lints_as_suite(monkeypatch):
+    from robotframework_lint import lsp
+
+    suffixes: list[str] = []
+    monkeypatch.setattr(lsp, "lint_text", lambda text, settings, suffix, changed: suffixes.append(suffix) or [])
+    _publish_one(NOISY)
+    assert suffixes == [".robot"]
+
+
+def test_buffer_at_limit_is_linted(monkeypatch):
+    from robotframework_lint import lsp
+
+    monkeypatch.setattr(lsp, "MAX_LINT_BYTES", len(NOISY))
+    codes = {d.code for d in _publish_one(NOISY)}
+    assert codes and "lint-error" not in codes
 
 
 

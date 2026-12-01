@@ -282,29 +282,32 @@ class RflintServer(LanguageServer):
     async def publish(self, uri: str) -> None:
         """Robocop and git run in a worker thread, one lint at a time; a result for an edited buffer is dropped."""
         doc = self.workspace.get_text_document(uri)
-        source, version = doc.source, doc.version
-        suffix = ".resource" if uri.endswith(".resource") else ".robot"
-        if len(source) > MAX_LINT_BYTES:  # a generated blob would hold the event loop
-            reason = f"file over {MAX_LINT_BYTES // 1_000_000} MB not linted"
-            self.text_document_publish_diagnostics(
-                types.PublishDiagnosticsParams(uri=uri, version=version, diagnostics=[_lint_error(reason)]))
-            return
+        version = doc.version
         try:
-            scan_project_of(self.index, self.scanned, uri)
-            self.index.update(uri, source)
-            cached = [copy.copy(diag) for diag in self.robotcode.get(uri, [])]
-            settings = self.settings_for(uri)
-            diagnostics = cached + await asyncio.to_thread(_lint_serially, source, settings, suffix, uri)
-            if doc.version != version:
-                return
-            for diag in diagnostics:  # robocop columns are code points
-                diag.range = self.workspace.position_codec.range_to_client_units(doc.lines, diag.range)
+            diagnostics = await _diagnose(self, doc, uri)
         except Exception as exc:  # parse errors must not kill the server
             self.window_log_message(types.LogMessageParams(types.MessageType.Warning, f"rflint: {exc}"[:200]))
             diagnostics = [_lint_error(f"linting failed: {exc}")]
-        self.text_document_publish_diagnostics(
-            types.PublishDiagnosticsParams(uri=uri, version=version, diagnostics=diagnostics)
-        )
+        if diagnostics is not None:
+            self.text_document_publish_diagnostics(
+                types.PublishDiagnosticsParams(uri=uri, version=version, diagnostics=diagnostics))
+
+
+async def _diagnose(ls: RflintServer, doc, uri: str) -> list[types.Diagnostic] | None:
+    """None when the buffer was edited while robocop ran."""
+    source, version = doc.source, doc.version
+    if len(source) > MAX_LINT_BYTES:  # a generated blob would hold the event loop
+        return [_lint_error(f"file over {MAX_LINT_BYTES // 1_000_000} MB not linted")]
+    scan_project_of(ls.index, ls.scanned, uri)
+    ls.index.update(uri, source)
+    cached = [copy.copy(diag) for diag in ls.robotcode.get(uri, [])]
+    suffix = ".resource" if uri.endswith(".resource") else ".robot"
+    diagnostics = cached + await asyncio.to_thread(_lint_serially, source, ls.settings_for(uri), suffix, uri)
+    if doc.version != version:
+        return None
+    for diag in diagnostics:  # robocop columns are code points
+        diag.range = ls.workspace.position_codec.range_to_client_units(doc.lines, diag.range)
+    return diagnostics
 
 
 server = RflintServer()
