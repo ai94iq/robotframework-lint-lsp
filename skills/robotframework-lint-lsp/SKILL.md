@@ -69,7 +69,7 @@ install puts robocop in the tool's own environment, not on PATH, so call it
 through uv:
 
 ```bash
-uv tool run --from robotframework-lint-lsp==1.3.4 robocop check --custom-rules robotframework_lint path/to/tests
+uv tool run --from robotframework-lint-lsp==1.4.0 robocop check --custom-rules robotframework_lint path/to/tests
 ```
 
 `robocop list rules` has no `--custom-rules` flag. To list the RFL rules,
@@ -97,7 +97,7 @@ gives `RFL002`, the server runs.
 
 1. PATH: run `which robotframework-lint-lsp` (Windows: `where
    robotframework-lint-lsp`). No path means the server is not installed or
-   not on PATH. Install it with `uv tool install robotframework-lint-lsp==1.3.4`
+   not on PATH. Install it with `uv tool install robotframework-lint-lsp==1.4.0`
    and fix PATH. Do not change PATH without the user's approval.
 2. Plugin: run `claude plugin list`. The row for `robotframework-lint-lsp`
    must show `Status: enabled`. If not, run

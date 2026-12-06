@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "robotframework-lint-lsp"
-version = "1.3.4"
+version = "1.4.0"
 description = "Robot Framework lint for coding agents: robocop rules, an LSP server and an auto-fix hook"
 readme = "README.md"
 license = "MIT"
@@ -31,7 +31,7 @@ Documentation = "https://github.com/ai94iq/robotframework-lint-lsp/blob/main/doc
 Issues = "https://github.com/ai94iq/robotframework-lint-lsp/issues"
 
 [project.optional-dependencies]
-dev = ["hypothesis==6.170.17", "pytest==9.2.0"]
+dev = ["hypothesis==6.170.29", "pytest==9.2.0"]
 
 [project.scripts]
 robotframework-lint-lsp = "robotframework_lint.lsp:main"

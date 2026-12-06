@@ -140,7 +140,7 @@ the same way; only the model endpoint changes.
 Run the same safe fixes the hook runs, after the agent edits a file.
 `robocop` and the `robotframework_lint` module must share one environment:
 the tool install from the README gives that through
-`uv tool run --from robotframework-lint-lsp==1.3.4 robocop ...`.
+`uv tool run --from robotframework-lint-lsp==1.4.0 robocop ...`.
 
 ```bash
 robocop format --select ReplaceWithVAR path/to/file.robot
