@@ -17,7 +17,7 @@ the edit. Only the findings left come back to the agent, one short line each.
   agent spends no turns on them. After an Edit, the hook fixes only the
   lines the edit wrote, so untouched lines stay out of the diff. After a
   Write, it fixes the whole file.
-- Rule pack: seven rules that robocop 9.4.0 does not check, each from a
+- Rule pack: seven rules that robocop 9.5.0 does not check, each from a
   Robot Framework release note or the User Guide (see Rules below).
 
 The PyPI package and the plugin are named `robotframework-lint-lsp`. The
@@ -57,7 +57,7 @@ with up to 20 findings per file. Every run, version and chart:
 
 ## Install
 
-Needs Python 3.10 or later, [uv](https://docs.astral.sh/uv/) (or pipx) and
+Needs Python 3.11 or later, [uv](https://docs.astral.sh/uv/) (or pipx) and
 Claude Code 2.1.275 or later. It lints projects on Robot Framework 7.x: the
 hook writes `VAR`, which needs RF 7.0, and RFL002 to RFL006 report RF 7.5
 deprecations.
@@ -75,7 +75,7 @@ Each step has the result to expect.
    Expected: exit code 0, and the output names `robotframework-lint-lsp` and
    `robotframework-lint-autofix`. The tool has its own environment, separate
    from your project's robotframework, and pins robotframework 7.5.1,
-   robotframework-robocop 9.4.0 and pygls 2.1.1.
+   robotframework-robocop 9.5.0 and pygls 3.0.0.
 
 2. Check that the server command is on PATH:
 
