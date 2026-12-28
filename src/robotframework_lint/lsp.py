@@ -266,6 +266,12 @@ def _lint_serially(source: str, settings: Settings, suffix: str, uri: str) -> li
         return lint_text(source, settings, suffix, changed=_changed_since_head(uri, source))
 
 
+def outside_root(root: Path | None, uri: str) -> bool:
+    if root is None or not uri.startswith("file:"):
+        return False
+    return not Path(uris.to_fs_path(uri)).is_relative_to(root)
+
+
 class RflintServer(LanguageServer):
     def __init__(self) -> None:
         super().__init__("robotframework-lint-lsp", __version__)
@@ -284,6 +290,8 @@ class RflintServer(LanguageServer):
 
     async def publish(self, uri: str) -> None:
         """Robocop and git run in a worker thread, one lint at a time; a result for an edited buffer is dropped."""
+        if outside_root(getattr(self, "root", None), uri):
+            return
         doc = self.workspace.get_text_document(uri)
         version = doc.version
         try:

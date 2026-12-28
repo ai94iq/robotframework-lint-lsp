@@ -39,8 +39,7 @@ the hook the `robotframework-lint-autofix` command; one install gives both.
 After each Edit or Write on a `.robot` or `.resource` file, the hook fixes
 DEPR03 to DEPR11, MISC04, MISC09, VAR01 and RFL001. For example, it
 rewrites `Set Test Variable    ${x}    1` to `VAR    ${x}    1    scope=TEST`.
-After an Edit, it changes only the lines the edit wrote. After a Write, it
-changes the whole file. So the file on disk can differ from the text you
+After an Edit or a Write, it changes the whole file. So the file on disk can differ from the text you
 sent. Read the file again before you edit the same lines.
 
 ## Fixing findings
@@ -69,7 +68,7 @@ install puts robocop in the tool's own environment, not on PATH, so call it
 through uv:
 
 ```bash
-uv tool run --from robotframework-lint-lsp==1.4.0 robocop check --custom-rules robotframework_lint path/to/tests
+uv tool run --from robotframework-lint-lsp==1.4.1 robocop check --custom-rules robotframework_lint path/to/tests
 ```
 
 `robocop list rules` has no `--custom-rules` flag. To list the RFL rules,
@@ -97,7 +96,7 @@ gives `RFL002`, the server runs.
 
 1. PATH: run `which robotframework-lint-lsp` (Windows: `where
    robotframework-lint-lsp`). No path means the server is not installed or
-   not on PATH. Install it with `uv tool install robotframework-lint-lsp==1.4.0`
+   not on PATH. Install it with `uv tool install robotframework-lint-lsp==1.4.1`
    and fix PATH. Do not change PATH without the user's approval.
 2. Plugin: run `claude plugin list`. The row for `robotframework-lint-lsp`
    must show `Status: enabled`. If not, run

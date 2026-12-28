@@ -2,6 +2,11 @@
 
 All notable changes to robotframework-lint-lsp. Versions follow the git tags.
 
+## 1.4.1 - 2026-12-28
+
+- The auto-fix hook fixes the whole file after an Edit, not only the edited lines.
+- The server does not lint files outside the project root.
+
 ## 1.4.0 - 2026-12-06
 
 **Breaking:** Python 3.11 or later is now required. Python 3.10 is no longer supported.

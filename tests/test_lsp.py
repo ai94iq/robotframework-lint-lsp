@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from robotframework_lint.lsp import Settings, lint_text
+from robotframework_lint.lsp import RflintServer, Settings, lint_text, outside_root
 
 SAMPLES = Path(__file__).parent / "samples"
 NOISY = "*** Test Cases ***\n" + "".join(
@@ -465,3 +465,11 @@ def test_file_closed_during_robotcode_run_stays_clear(monkeypatch):
     params = types.DidSaveTextDocumentParams(text_document=types.TextDocumentIdentifier(uri=uri))
     asyncio.run(lsp.on_save(ls, params))
     assert published == [] and ls.robotcode == {}
+
+
+def test_files_outside_the_root_are_not_linted(tmp_path):
+    ls = RflintServer()
+    ls.root = tmp_path / "work"
+    assert outside_root(ls.root, (tmp_path / "other" / "a.robot").as_uri())
+    assert not outside_root(ls.root, (tmp_path / "work" / "a.robot").as_uri())
+    asyncio.run(ls.publish((tmp_path / "other" / "a.robot").as_uri()))

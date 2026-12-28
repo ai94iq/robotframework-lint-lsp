@@ -116,31 +116,12 @@ TWO_TESTS = ("*** Test Cases ***\nA\n    Set Test Variable    ${a}    1\n"
              "B\n    Set Test Variable    ${b}    2\n")
 
 
-def test_edit_fixes_only_the_edited_lines(tmp_path):
+def test_edit_fixes_the_whole_file(tmp_path):
     path = tmp_path / "t.robot"
     path.write_text(TWO_TESTS, encoding="utf-8")
     edit = "B\n    Set Test Variable    ${b}    2\n"
     _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": edit}})
-    text = path.read_text(encoding="utf-8")
-    assert "Set Test Variable    ${a}    1" in text
-    assert "VAR    ${b}    2    scope=TEST" in text
-
-
-def test_delete_only_edit_leaves_file_alone(tmp_path):
-    path = tmp_path / "t.robot"
-    path.write_text(TWO_TESTS, encoding="utf-8")
-    _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": ""}})
-    assert path.read_text(encoding="utf-8") == TWO_TESTS
-
-
-def test_multiedit_fixes_each_edited_hunk(tmp_path):
-    path = tmp_path / "t.robot"
-    path.write_text(TWO_TESTS, encoding="utf-8")
-    edits = [{"new_string": "A\n    Set Test Variable    ${a}    1\n"}]
-    _run_hook({"tool_name": "MultiEdit", "tool_input": {"file_path": str(path), "edits": edits}})
-    text = path.read_text(encoding="utf-8")
-    assert "VAR    ${a}    1    scope=TEST" in text
-    assert "Set Test Variable    ${b}    2" in text
+    assert "Set Test Variable" not in path.read_text(encoding="utf-8")
 
 
 def test_hook_survives_null_new_string(tmp_path):
@@ -148,51 +129,4 @@ def test_hook_survives_null_new_string(tmp_path):
     path.write_text(TWO_TESTS, encoding="utf-8")
     result = _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": None}})
     assert result.returncode == 0
-    assert path.read_text(encoding="utf-8") == TWO_TESTS
-
-
-def test_edit_text_seen_twice_fixes_the_written_copy(tmp_path):
-    line = "    Set Test Variable    ${a}    1\n"
-    path = tmp_path / "t.robot"
-    path.write_text(f"*** Test Cases ***\nA\n{line}B\n{line}", encoding="utf-8")
-    _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": line}})
-    assert path.read_text(encoding="utf-8").endswith("B\n    VAR    ${a}    1    scope=TEST\n")
-
-
-def test_edit_leaves_the_next_line_alone(tmp_path):
-    first, second = "    Set Test Variable    ${a}    1\n", "    Set Test Variable    ${b}    2\n"
-    path = tmp_path / "t.robot"
-    path.write_text(f"*** Test Cases ***\nT\n{first}{second}", encoding="utf-8")
-    _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": first}})
-    text = path.read_text(encoding="utf-8")
-    assert "VAR    ${a}    1    scope=TEST" in text and second in text
-
-
-SET_A, SET_B = "    Set Test Variable    ${a}    1\n", "    Set Test Variable    ${b}    2\n"
-
-
-def _edit(tmp_path, text: str, new_string: str) -> str:
-    path = tmp_path / "t.robot"
-    path.write_text(text, encoding="utf-8")
-    _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": new_string}})
-    return path.read_text(encoding="utf-8")
-
-
-def test_edit_at_file_start_is_fixed(tmp_path):
-    head = f"*** Test Cases ***\nT\n{SET_A}"
-    assert "VAR    ${a}    1    scope=TEST" in _edit(tmp_path, head + SET_B, head)
-
-
-def test_leading_blank_line_keeps_line_numbers(tmp_path):
-    text = _edit(tmp_path, f"\n*** Test Cases ***\nT\n{SET_A}{SET_B}", SET_B)
-    assert SET_A in text and "VAR    ${b}    2    scope=TEST" in text
-
-
-def test_edit_without_final_newline_is_fixed(tmp_path):
-    text = _edit(tmp_path, f"*** Test Cases ***\nT\n{SET_A}{SET_B}", SET_B.rstrip("\n"))
-    assert SET_A in text and "VAR    ${b}    2    scope=TEST" in text
-
-
-def test_edit_without_final_newline_stops_at_its_line(tmp_path):
-    text = _edit(tmp_path, f"*** Test Cases ***\nT\n{SET_A}{SET_B}", SET_A.rstrip("\n"))
-    assert "VAR    ${a}    1    scope=TEST" in text and SET_B in text
+    assert "Set Test Variable" not in path.read_text(encoding="utf-8")
